@@ -1305,7 +1305,15 @@ function animarValor(el, centavos) {
   G.to(o, { v: centavos, duration: 0.9, ease: 'power2.out', onUpdate: () => { el.textContent = dinheiro(Math.round(o.v)); }, onComplete: () => { el.textContent = dinheiro(centavos); } });
 }
 
-async function telaFinanceiro(el) {
+async function telaFinanceiro(el, aba = 'caixa') {
+  const abas = [['caixa', 'Caixa'], ['mensalidades', 'Mensalidades'], ['relatorio', 'Relatório de mensalidades']];
+  if (!abas.some(([id]) => id === aba)) aba = 'caixa';
+  el.innerHTML = `<nav class="abas" aria-label="Seções do financeiro">${abas.map(([id, r]) => `<a href="#/financeiro/${id}" ${id === aba ? 'aria-current="page"' : ''}>${r}</a>`).join('')}</nav><div id="aba"></div>`;
+  const alvo = document.getElementById('aba');
+  return { caixa: abaCaixa, mensalidades: abaMensalidades, relatorio: abaRelatorioMensalidades }[aba](alvo);
+}
+
+async function abaCaixa(el) {
   let mes = hoje().slice(0, 7), tipo = '', q = '';
   async function carregar(animar = true) {
     const f = await api(`/api/financeiro?mes=${mes}&tipo=${tipo}&q=${encodeURIComponent(q)}`);
@@ -1357,11 +1365,103 @@ async function telaFinanceiro(el) {
     }
     el.querySelectorAll('.cat-bar').forEach((b) => (G ? G.to(b, { width: `${b.dataset.w}%`, duration: 0.8, ease: 'power2.out', delay: 0.3 }) : (b.style.width = `${b.dataset.w}%`)));
   }
-  carregar();
+  return carregar();
+}
+
+async function abaMensalidades(el) {
+  let mes = hoje().slice(0, 7), q = '', ver = 'todos';
+  async function carregar() {
+    const f = await api(`/api/financeiro/mensalidades?mes=${mes}`);
+    const pct = f.resumo.total ? Math.round((f.resumo.pagos / f.resumo.total) * 100) : 0;
+    el.innerHTML = `<div class="pilha">
+      <div class="linha entre">
+        <div class="linha"><button class="btn sec mini" id="ant" aria-label="Mês anterior">‹</button>
+          <input type="month" id="mes" value="${mes}" aria-label="Mês" style="width:190px"><button class="btn sec mini" id="prox" aria-label="Próximo mês">›</button>
+          <strong class="muted">${mesRotulo(mes)}</strong></div></div>
+      <section class="card">
+        <div class="linha entre" style="margin-bottom:.4rem"><h3 style="margin:0">Mensalidades de ${mesRotulo(mes)}</h3>
+          <strong id="m-cont">${f.resumo.pagos} de ${f.resumo.total} pagaram</strong></div>
+        <div class="progresso" style="width:100%"><i id="m-barra" style="width:${pct}%;background:var(--g-verde)"></i></div>
+        <div class="linha" style="margin:1rem 0 .5rem">
+          <input type="search" id="mq" placeholder="Buscar nome" aria-label="Buscar nome" value="${esc(q)}" style="max-width:240px">
+          <select id="mv" aria-label="Mostrar" style="max-width:180px"><option value="todos">Todos</option><option value="pagos" ${ver === 'pagos' ? 'selected' : ''}>Só quem pagou</option><option value="pendentes" ${ver === 'pendentes' ? 'selected' : ''}>Só quem não pagou</option></select></div>
+        ${f.pessoas.length ? `<ul class="lista-mensal" id="lm">${f.pessoas.map((p) => `<li data-nome="${esc(p.nome.toLowerCase())}" data-pago="${p.pago ? 1 : 0}">
+          <label><input type="checkbox" data-id="${p.id}" ${p.pago ? 'checked' : ''}><span class="nome">${esc(p.nome)}${p.ativo ? '' : ' <span class="muted pequeno">(inativo)</span>'}</span>
+          <span class="selo ${p.pago ? 'ok' : 'alerta'}">${p.pago ? 'Pago' : 'Não pago'}</span></label></li>`).join('')}</ul>` : '<p class="vazio">Nenhum membro ativo.</p>'}
+      </section></div>`;
+
+    const filtrar = () => el.querySelectorAll('#lm li').forEach((li) => {
+      const pago = li.dataset.pago === '1';
+      li.hidden = !li.dataset.nome.includes(q.toLowerCase()) || (ver === 'pagos' && !pago) || (ver === 'pendentes' && pago);
+    });
+    const contar = () => {
+      const tot = el.querySelectorAll('#lm li').length, pagos = el.querySelectorAll('#lm li[data-pago="1"]').length;
+      el.querySelector('#m-cont').textContent = `${pagos} de ${tot} pagaram`;
+      el.querySelector('#m-barra').style.width = `${tot ? Math.round((pagos / tot) * 100) : 0}%`;
+    };
+    filtrar();
+    document.getElementById('mes').onchange = (e) => { if (e.target.value) { mes = e.target.value; carregar(); } };
+    document.getElementById('ant').onclick = () => { mes = somaMes(mes, -1); carregar(); };
+    document.getElementById('prox').onclick = () => { mes = somaMes(mes, 1); carregar(); };
+    document.getElementById('mq').oninput = (e) => { q = e.target.value; filtrar(); };
+    document.getElementById('mv').onchange = (e) => { ver = e.target.value; filtrar(); };
+    el.querySelectorAll('#lm input[type=checkbox]').forEach((c) => { c.onchange = async () => {
+      const li = c.closest('li'), selo = li.querySelector('.selo');
+      c.disabled = true;
+      try {
+        await api(`/api/financeiro/mensalidades/${c.dataset.id}`, { method: 'PUT', body: { mes, pago: c.checked } });
+        li.dataset.pago = c.checked ? '1' : '0';
+        selo.className = `selo ${c.checked ? 'ok' : 'alerta'}`;
+        selo.textContent = c.checked ? 'Pago' : 'Não pago';
+        contar();
+      } catch (err) { c.checked = !c.checked; toast(err.message, true); }
+      finally { c.disabled = false; }
+    }; });
+  }
+  return carregar();
+}
+
+async function abaRelatorioMensalidades(el) {
+  const atual = hoje().slice(0, 7);
+  let de = `${atual.slice(0, 4)}-01`, ate = atual, ver = 'todos';
+  async function carregar() {
+    const r = await api(`/api/financeiro/mensalidades/relatorio?de=${de}&ate=${ate}`);
+    const lista = r.pessoas.filter((p) => ver === 'todos' || (ver === 'em_dia' ? p.em_dia : !p.em_dia));
+    el.innerHTML = `<div class="pilha">
+      <section class="card"><h3>Período do relatório</h3>
+        <div class="linha" style="align-items:flex-end">
+          <div class="campo" style="margin:0"><label for="rde">De</label><input type="month" id="rde" value="${de}" style="width:190px"></div>
+          <div class="campo" style="margin:0"><label for="rate">Até</label><input type="month" id="rate" value="${ate}" style="width:190px"></div>
+          <div class="campo" style="margin:0"><label for="rver">Mostrar</label><select id="rver" style="width:190px"><option value="todos">Todos</option><option value="em_dia" ${ver === 'em_dia' ? 'selected' : ''}>Só quem está em dia</option><option value="pendentes" ${ver === 'pendentes' ? 'selected' : ''}>Só quem tem pendência</option></select></div>
+          <a class="btn sec" href="/api/financeiro/mensalidades/relatorio.csv?de=${de}&ate=${ate}">Exportar CSV</a>
+          <button class="btn sec" id="imprimir" type="button">Imprimir</button></div></section>
+      <div class="grade fin-kpis">
+        <div class="card"><div class="chip-ic">${icone('membros')}</div><h3>Pessoas</h3><div class="kpi">${r.resumo.pessoas}</div></div>
+        <div class="card"><div class="chip-ic verde">${icone('financeiro')}</div><h3>Em dia</h3><div class="kpi">${r.resumo.em_dia}</div><span class="muted pequeno">pagaram todos os meses</span></div>
+        <div class="card ${r.resumo.com_pendencia ? 'alerta' : ''}"><div class="chip-ic verm">${icone('financeiro')}</div><h3>Com pendência</h3><div class="kpi">${r.resumo.com_pendencia}</div><span class="muted pequeno">faltou ao menos um mês</span></div></div>
+      <section class="card"><h3>${mesRotulo(de)} a ${mesRotulo(ate)}</h3>
+        ${lista.length ? `<div class="tabela-rolagem"><table class="rel-mensal"><thead><tr><th>Nome</th>${r.meses.map((m) => `<th title="${mesRotulo(m)}">${mesCurto(m)}<br><span class="muted pequeno">${m.slice(2, 4)}</span></th>`).join('')}<th>Pagos</th><th>Situação</th></tr></thead><tbody>
+          ${lista.map((p) => `<tr><td><strong>${esc(p.nome)}</strong>${p.ativo ? '' : ' <span class="muted pequeno">(inativo)</span>'}</td>
+            ${r.meses.map((m) => p.pagos.includes(m) ? `<td class="cel pago" title="${mesRotulo(m)}: pago">✓</td>` : `<td class="cel falta" title="${mesRotulo(m)}: não pago">✗</td>`).join('')}
+            <td style="text-align:center">${p.pagos.length}/${r.meses.length}</td>
+            <td><span class="selo ${p.em_dia ? 'ok' : 'alerta'}">${p.em_dia ? 'Em dia' : `Deve ${p.pendentes.length} ${p.pendentes.length === 1 ? 'mês' : 'meses'}`}</span></td></tr>`).join('')}</tbody></table></div>` : '<p class="vazio">Ninguém nesse filtro.</p>'}</section></div>`;
+
+    const aplicar = () => {
+      const nd = document.getElementById('rde').value, na = document.getElementById('rate').value;
+      if (!nd || !na) return;
+      if (nd > na) return toast('O mês inicial precisa ser antes do final.', true);
+      de = nd; ate = na; carregar().catch((err) => toast(err.message, true));
+    };
+    document.getElementById('rde').onchange = aplicar;
+    document.getElementById('rate').onchange = aplicar;
+    document.getElementById('rver').onchange = (e) => { ver = e.target.value; carregar(); };
+    document.getElementById('imprimir').onclick = () => window.print();
+  }
+  return carregar();
 }
 
 function formLancamento(l, mes, depois) {
-  const cats = { oferta: 'Ofertas', doacao: 'Doações', evento: 'Eventos e festas', compras: 'Compras', manutencao: 'Manutenção', materiais: 'Materiais', outros: 'Outros' };
+  const cats = { mensalidade: 'Mensalidade', oferta: 'Ofertas', doacao: 'Doações', evento: 'Eventos e festas', compras: 'Compras', manutencao: 'Manutenção', materiais: 'Materiais', outros: 'Outros' };
   const valorIni = l ? (l.valor_centavos / 100).toFixed(2).replace('.', ',') : '';
   const dataIni = l ? l.data : (mes === hoje().slice(0, 7) ? hoje() : `${mes}-01`);
   const d = dialogo(`<form id="fl" novalidate><h3>${l ? 'Editar lançamento' : 'Novo lançamento'}</h3>
@@ -1375,6 +1475,10 @@ function formLancamento(l, mes, depois) {
     <p class="erro-msg" id="er" role="alert"></p>
     <div class="linha"><button class="btn">Salvar</button><button type="button" class="btn sec" id="cancelar">Cancelar</button></div></form>`);
   d.querySelector('#cancelar').onclick = () => d.close();
+  d.querySelector('#lc').onchange = (e) => { // sugere a descrição ao escolher Mensalidade
+    const desc = d.querySelector('#ldesc');
+    if (e.target.value === 'mensalidade' && !desc.value.trim()) desc.value = `Mensalidade ${mesRotulo(d.querySelector('#ld').value.slice(0, 7) || mes).toLowerCase()}`;
+  };
   d.querySelector('#fl').onsubmit = async (e) => {
     e.preventDefault();
     const body = { tipo: d.querySelector('input[name=tipo]:checked').value, valor: d.querySelector('#lv').value, data: d.querySelector('#ld').value, categoria: d.querySelector('#lc').value, descricao: d.querySelector('#ldesc').value, observacao: d.querySelector('#lo').value };

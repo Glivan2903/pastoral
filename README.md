@@ -51,6 +51,16 @@ Em **Configurações → Aparência** o administrador escolhe a **cor principal*
 
 Coordenação e Administrador criam eventos, enviam várias fotos de uma vez (com título), definem a capa e editam ou excluem evento e fotos. Quem tem a guia Galeria vê os eventos, abre as fotos (com navegação por teclado) e baixa cada foto ou o evento inteiro em `.zip`.
 
+## Financeiro e mensalidades
+
+O Financeiro tem três abas:
+
+- **Caixa:** entradas e saídas do mês. "Novo lançamento" tem a categoria **Mensalidade**; ao escolhê-la com a descrição vazia, o sistema sugere "Mensalidade <mês>".
+- **Mensalidades:** lista dos membros ativos do mês escolhido, com uma caixinha para marcar quem pagou (salva na hora). Dá para buscar pelo nome e filtrar quem pagou ou não.
+- **Relatório de mensalidades:** escolha o período (de/até, até 36 meses) e veja, por pessoa, cada mês pago (✓) ou não (✗), quantos meses pagou e se está em dia. Filtra "em dia" ou "com pendência", exporta CSV e imprime.
+
+Marcar a mensalidade como paga não cria lançamento no caixa: o valor recebido continua sendo lançado no Caixa.
+
 ## Migrations
 
 Arquivos em `migrations/NNN_nome.sql`; a parte após `-- @down` é o rollback.

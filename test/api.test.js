@@ -121,6 +121,42 @@ test('financeiro: valores em formato BR, resumo, validação e permissão', asyn
   cookie = coord;
 });
 
+test('financeiro: categoria mensalidade, marcar quem pagou e relatório por período', async () => {
+  const hoje = new Date().toISOString().slice(0, 10);
+  const m = await req('POST', '/api/financeiro', { tipo: 'entrada', categoria: 'mensalidade', descricao: 'Mensalidade', valor: '20', data: hoje });
+  assert.strictEqual(m.status, 201);
+  assert.strictEqual(m.json.categoria, 'mensalidade');
+  await req('DELETE', `/api/financeiro/${m.json.id}`);
+
+  const lista = (await req('GET', '/api/financeiro/mensalidades?mes=2026-03')).json;
+  assert.ok(lista.pessoas.length > 0);
+  assert.ok(lista.pessoas.every((p) => p.pago === false));
+  const alvo = lista.pessoas[0];
+  assert.strictEqual((await req('PUT', `/api/financeiro/mensalidades/${alvo.id}`, { mes: '2026-03', pago: true })).status, 200);
+  assert.strictEqual((await req('PUT', `/api/financeiro/mensalidades/${alvo.id}`, { mes: '2026-03', pago: true })).status, 200); // repetir não duplica
+  await req('PUT', `/api/financeiro/mensalidades/${alvo.id}`, { mes: '2026-04', pago: true });
+  const depois = (await req('GET', '/api/financeiro/mensalidades?mes=2026-03')).json;
+  assert.strictEqual(depois.resumo.pagos, 1);
+  assert.strictEqual(depois.pessoas.find((p) => p.id === alvo.id).pago, true);
+
+  const rel = (await req('GET', '/api/financeiro/mensalidades/relatorio?de=2026-02&ate=2026-04')).json;
+  assert.deepStrictEqual(rel.meses, ['2026-02', '2026-03', '2026-04']);
+  const dele = rel.pessoas.find((p) => p.id === alvo.id);
+  assert.deepStrictEqual(dele.pagos, ['2026-03', '2026-04']);
+  assert.deepStrictEqual(dele.pendentes, ['2026-02']);
+  assert.strictEqual(dele.em_dia, false);
+  const so = (await req('GET', '/api/financeiro/mensalidades/relatorio?de=2026-03&ate=2026-04')).json;
+  assert.strictEqual(so.pessoas.find((p) => p.id === alvo.id).em_dia, true);
+  assert.strictEqual(so.resumo.em_dia, 1);
+  assert.strictEqual((await req('GET', '/api/financeiro/mensalidades/relatorio?de=2026-05&ate=2026-01')).status, 400);
+  const csv = await req('GET', '/api/financeiro/mensalidades/relatorio.csv?de=2026-03&ate=2026-04');
+  assert.strictEqual(csv.status, 200);
+
+  await req('PUT', `/api/financeiro/mensalidades/${alvo.id}`, { mes: '2026-03', pago: false });
+  assert.strictEqual((await req('GET', '/api/financeiro/mensalidades?mes=2026-03')).json.resumo.pagos, 0);
+  assert.strictEqual((await req('PUT', '/api/financeiro/mensalidades/999999', { mes: '2026-03', pago: true })).status, 404);
+});
+
 test('permissões: só o administrador configura; guia liberada/bloqueada vale no servidor', async () => {
   const coord = cookie;
   assert.strictEqual((await req('GET', '/api/usuarios')).status, 403); // Coordenação não administra acessos

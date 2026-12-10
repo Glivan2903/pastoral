@@ -4,8 +4,8 @@ const { auditar } = require('../auth');
 const { ErroValidacao, normalizarData, parseValor, hojeISO } = require('../util');
 
 const r = express.Router(); // montado com exigirLogin + exigirCoordenacao
-const CATEGORIAS = ['oferta', 'doacao', 'evento', 'compras', 'manutencao', 'materiais', 'outros'];
-const ROTULOS = { oferta: 'Ofertas', doacao: 'Doações', evento: 'Eventos e festas', compras: 'Compras', manutencao: 'Manutenção', materiais: 'Materiais', outros: 'Outros' };
+const CATEGORIAS = ['mensalidade', 'oferta', 'doacao', 'evento', 'compras', 'manutencao', 'materiais', 'outros'];
+const ROTULOS = { mensalidade: 'Mensalidade', oferta: 'Ofertas', doacao: 'Doações', evento: 'Eventos e festas', compras: 'Compras', manutencao: 'Manutenção', materiais: 'Materiais', outros: 'Outros' };
 
 function mesParam(v) {
   const m = String(v || hojeISO().slice(0, 7));
@@ -83,6 +83,89 @@ r.post('/', async (req, res) => {
     .run({ ...c, por: req.usuario.id });
   await auditar(req, 'criar', 'lancamento', info.lastInsertRowid, { tipo: c.tipo, valor_centavos: c.valor_centavos });
   res.status(201).json(await db.prepare('SELECT * FROM lancamentos WHERE id = ?').get(info.lastInsertRowid));
+});
+
+/* ---------- mensalidades: quem pagou cada mês ---------- */
+function listaMeses(de, ate) {
+  const meses = [];
+  let [a, m] = de.split('-').map(Number);
+  while (true) {
+    const x = `${a}-${String(m).padStart(2, '0')}`;
+    meses.push(x);
+    if (x === ate) return meses;
+    if (++m > 12) { m = 1; a++; }
+  }
+}
+
+// Membros ativos (sem o administrador mestre) e quem já tem pagamento no período, mesmo se inativado depois.
+async function pessoasDoPeriodo(de, ate) {
+  return db.prepare(
+    `SELECT id, nome, ativo FROM usuarios
+      WHERE superadmin = 0 AND (ativo = 1 OR id IN (SELECT usuario_id FROM mensalidades WHERE mes BETWEEN ? AND ?))
+      ORDER BY nome COLLATE NOCASE`
+  ).all(de, ate);
+}
+
+async function relatorioMensalidades(de, ate) {
+  if (de > ate) throw new ErroValidacao('O mês inicial precisa ser antes do final.');
+  const meses = listaMeses(de, ate);
+  if (meses.length > 36) throw new ErroValidacao('Escolha um período de até 36 meses.');
+  const pessoas = await pessoasDoPeriodo(de, ate);
+  const pagos = await db.prepare('SELECT usuario_id, mes, pago_em FROM mensalidades WHERE mes BETWEEN ? AND ?').all(de, ate);
+  const porPessoa = new Map();
+  for (const p of pagos) {
+    if (!porPessoa.has(p.usuario_id)) porPessoa.set(p.usuario_id, {});
+    porPessoa.get(p.usuario_id)[p.mes] = p.pago_em;
+  }
+  const linhas = pessoas.map((p) => {
+    const dele = porPessoa.get(p.id) || {};
+    const pagosMeses = meses.filter((m) => dele[m]);
+    return { id: p.id, nome: p.nome, ativo: p.ativo, pagos: pagosMeses, pendentes: meses.filter((m) => !dele[m]), em_dia: pagosMeses.length === meses.length };
+  });
+  return {
+    de, ate, meses, pessoas: linhas,
+    resumo: { pessoas: linhas.length, em_dia: linhas.filter((l) => l.em_dia).length, com_pendencia: linhas.filter((l) => !l.em_dia).length },
+  };
+}
+
+r.get('/mensalidades', async (req, res) => {
+  const mes = mesParam(req.query.mes);
+  const pessoas = await pessoasDoPeriodo(mes, mes);
+  const pagos = await db.prepare('SELECT usuario_id, pago_em FROM mensalidades WHERE mes = ?').all(mes);
+  const mapa = new Map(pagos.map((p) => [p.usuario_id, p.pago_em]));
+  const lista = pessoas.map((p) => ({ id: p.id, nome: p.nome, ativo: p.ativo, pago: mapa.has(p.id), pago_em: mapa.get(p.id) || null }));
+  res.json({ mes, pessoas: lista, resumo: { total: lista.length, pagos: lista.filter((p) => p.pago).length } });
+});
+
+r.put('/mensalidades/:usuarioId', async (req, res) => {
+  const mes = mesParam(req.body.mes);
+  const u = await db.prepare('SELECT id, nome FROM usuarios WHERE id = ? AND superadmin = 0').get(req.params.usuarioId);
+  if (!u) throw new ErroValidacao('Membro não encontrado.', 404);
+  const pago = req.body.pago === true || req.body.pago === 1 || req.body.pago === 'true';
+  if (pago) {
+    await db.prepare('INSERT OR IGNORE INTO mensalidades (usuario_id, mes, marcado_por) VALUES (?, ?, ?)').run(u.id, mes, req.usuario.id);
+  } else {
+    await db.prepare('DELETE FROM mensalidades WHERE usuario_id = ? AND mes = ?').run(u.id, mes);
+  }
+  await auditar(req, pago ? 'marcar_pago' : 'desmarcar_pago', 'mensalidade', u.id, { mes });
+  res.json({ ok: true, usuario_id: u.id, mes, pago });
+});
+
+r.get('/mensalidades/relatorio', async (req, res) => {
+  res.json(await relatorioMensalidades(mesParam(req.query.de), mesParam(req.query.ate)));
+});
+
+r.get('/mensalidades/relatorio.csv', async (req, res) => {
+  const rel = await relatorioMensalidades(mesParam(req.query.de), mesParam(req.query.ate));
+  const nomeMes = (m) => m.split('-').reverse().join('/');
+  const linhas = [['Nome', ...rel.meses.map(nomeMes), 'Meses pagos', 'Situação']];
+  for (const p of rel.pessoas) {
+    linhas.push([p.nome, ...rel.meses.map((m) => (p.pagos.includes(m) ? 'Pago' : 'Não pago')), `${p.pagos.length}/${rel.meses.length}`, p.em_dia ? 'Em dia' : 'Com pendência']);
+  }
+  const csv = linhas.map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="mensalidades-${rel.de}-a-${rel.ate}.csv"`);
+  res.send('﻿' + csv);
 });
 
 r.put('/:id', async (req, res) => {

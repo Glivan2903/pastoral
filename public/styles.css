@@ -674,3 +674,16 @@ body {
 .dica-demo { display: grid; gap: .15rem; margin-top: 1rem; padding: .8rem 1rem; border-radius: 14px; background: var(--ouro-cl); border: 1px dashed var(--ouro); font-size: .85rem; }
 .dica-demo code { font-size: .82rem; background: rgba(255,255,255,.7); padding: .05rem .35rem; border-radius: 6px; }
 .dica-demo small { color: var(--muted); }
+
+/* ---------- mensalidades ---------- */
+.lista-mensal { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .5rem; }
+.lista-mensal label { display: flex; align-items: center; gap: .7rem; padding: .65rem .8rem; border: 1px solid var(--borda); border-radius: 12px; cursor: pointer; min-height: 48px; transition: background .2s, border-color .2s; }
+.lista-mensal label:hover { background: var(--azul-cl); }
+.lista-mensal input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(--ok); cursor: pointer; }
+.lista-mensal .nome { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lista-mensal li[data-pago="1"] label { border-color: var(--ok); background: var(--ok-cl); }
+.rel-mensal th, .rel-mensal td { white-space: nowrap; }
+.rel-mensal th:not(:first-child) { text-align: center; }
+.rel-mensal .cel { text-align: center; font-weight: 700; }
+.rel-mensal .cel.pago { color: var(--ok); }
+.rel-mensal .cel.falta { color: var(--erro); }
