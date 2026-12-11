@@ -121,6 +121,40 @@ test('financeiro: valores em formato BR, resumo, validação e permissão', asyn
   cookie = coord;
 });
 
+test('frequência por turno: marcar, totais e relatório com filtros', async () => {
+  const dia = (await req('GET', '/api/frequencia/turnos?data=2026-03-10')).json;
+  assert.ok(dia.pessoas.length >= 2);
+  const [a, b] = dia.pessoas;
+  for (const t of ['manha', 'noite']) assert.strictEqual((await req('PUT', `/api/frequencia/turnos/${a.id}`, { data: '2026-03-10', turno: t, presente: true })).status, 200);
+  await req('PUT', `/api/frequencia/turnos/${a.id}`, { data: '2026-03-10', turno: 'manha', presente: true }); // repetir não duplica
+  await req('PUT', `/api/frequencia/turnos/${b.id}`, { data: '2026-03-11', turno: 'tarde', presente: true });
+  assert.strictEqual((await req('PUT', `/api/frequencia/turnos/${a.id}`, { data: '2026-03-10', turno: 'madrugada', presente: true })).status, 400);
+  assert.strictEqual((await req('PUT', '/api/frequencia/turnos/999999', { data: '2026-03-10', turno: 'manha', presente: true })).status, 404);
+
+  const depois = (await req('GET', '/api/frequencia/turnos?data=2026-03-10')).json;
+  assert.deepStrictEqual(depois.totais, { manha: 1, tarde: 0, noite: 1 });
+  assert.deepStrictEqual(depois.pessoas.find((p) => p.id === a.id).turnos, ['manha', 'noite']);
+
+  const tudo = (await req('GET', '/api/frequencia/turnos/relatorio?de=2026-03-01&ate=2026-03-31')).json;
+  assert.deepStrictEqual(tudo.totais, { manha: 1, tarde: 1, noite: 1, total: 3 });
+  const pa = tudo.pessoas.find((p) => p.id === a.id);
+  assert.deepStrictEqual([pa.manha, pa.tarde, pa.noite, pa.total, pa.dias], [1, 0, 1, 2, 1]);
+  assert.strictEqual(tudo.detalhes.length, 2);
+  const tarde = (await req('GET', '/api/frequencia/turnos/relatorio?de=2026-03-01&ate=2026-03-31&turno=tarde')).json;
+  assert.strictEqual(tarde.totais.total, 1);
+  assert.strictEqual(tarde.detalhes[0].usuario_id, b.id);
+  const soA = (await req('GET', `/api/frequencia/turnos/relatorio?de=2026-03-01&ate=2026-03-31&usuario=${a.id}`)).json;
+  assert.strictEqual(soA.pessoas.length, 1);
+  assert.strictEqual(soA.totais.total, 2);
+  const periodo = (await req('GET', '/api/frequencia/turnos/relatorio?de=2026-03-11&ate=2026-03-11')).json;
+  assert.strictEqual(periodo.totais.total, 1);
+  assert.strictEqual((await req('GET', '/api/frequencia/turnos/relatorio?de=2026-03-31&ate=2026-03-01')).status, 400);
+  assert.strictEqual((await req('GET', '/api/frequencia/turnos/relatorio.csv?de=2026-03-01&ate=2026-03-31')).status, 200);
+
+  await req('PUT', `/api/frequencia/turnos/${a.id}`, { data: '2026-03-10', turno: 'noite', presente: false });
+  assert.strictEqual((await req('GET', '/api/frequencia/turnos?data=2026-03-10')).json.totais.noite, 0);
+});
+
 test('financeiro: categoria mensalidade, marcar quem pagou e relatório por período', async () => {
   const hoje = new Date().toISOString().slice(0, 10);
   const m = await req('POST', '/api/financeiro', { tipo: 'entrada', categoria: 'mensalidade', descricao: 'Mensalidade', valor: '20', data: hoje });

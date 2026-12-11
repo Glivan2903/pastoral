@@ -687,3 +687,11 @@ body {
 .rel-mensal .cel { text-align: center; font-weight: 700; }
 .rel-mensal .cel.pago { color: var(--ok); }
 .rel-mensal .cel.falta { color: var(--erro); }
+
+/* ---------- frequência por turno ---------- */
+.turnos-tab th:not(:first-child), .turnos-tab td:not(:first-child) { text-align: center; }
+.flag-turno { display: inline-flex; align-items: center; gap: .4rem; padding: .35rem .7rem; border: 1px solid var(--borda); border-radius: 10px; cursor: pointer; min-height: 40px; }
+.flag-turno span { font-size: .85rem; color: var(--muted); }
+.flag-turno input { width: 20px; height: 20px; accent-color: var(--ok); cursor: pointer; }
+.flag-turno:has(input:checked) { background: var(--ok-cl); border-color: var(--ok); }
+.flag-turno:has(input:checked) span { color: var(--ok); font-weight: 600; }

@@ -119,4 +119,101 @@ r.get('/relatorio.csv', async (req, res) => {
   res.send('﻿' + csv);
 });
 
+/* ---------- turnos: manhã, tarde e noite ---------- */
+const TURNOS = ['manha', 'tarde', 'noite'];
+const ROTULO_TURNO = { manha: 'Manhã', tarde: 'Tarde', noite: 'Noite' };
+
+r.get('/turnos', async (req, res) => {
+  const data = normalizarData(req.query.data) || hojeISO();
+  const pessoas = await db.prepare(
+    `SELECT id, nome, ativo FROM usuarios
+      WHERE superadmin = 0 AND (ativo = 1 OR id IN (SELECT usuario_id FROM presencas_turno WHERE data = ?))
+      ORDER BY nome COLLATE NOCASE`
+  ).all(data);
+  const marcas = await db.prepare('SELECT usuario_id, turno FROM presencas_turno WHERE data = ?').all(data);
+  const lista = pessoas.map((p) => ({ ...p, turnos: TURNOS.filter((t) => marcas.some((m) => m.usuario_id === p.id && m.turno === t)) }));
+  const totais = Object.fromEntries(TURNOS.map((t) => [t, marcas.filter((m) => m.turno === t).length]));
+  res.json({ data, turnos: ROTULO_TURNO, pessoas: lista, totais });
+});
+
+r.put('/turnos/:usuarioId', async (req, res) => {
+  const data = normalizarData(req.body.data);
+  if (!data) throw new ErroValidacao('Informe a data.');
+  if (!TURNOS.includes(req.body.turno)) throw new ErroValidacao('Turno inválido.');
+  const u = await db.prepare('SELECT id FROM usuarios WHERE id = ? AND superadmin = 0').get(req.params.usuarioId);
+  if (!u) throw new ErroValidacao('Membro não encontrado.', 404);
+  const presente = req.body.presente === true || req.body.presente === 1 || req.body.presente === 'true';
+  if (presente) {
+    await db.prepare('INSERT OR IGNORE INTO presencas_turno (usuario_id, data, turno, marcado_por) VALUES (?, ?, ?, ?)').run(u.id, data, req.body.turno, req.usuario.id);
+  } else {
+    await db.prepare('DELETE FROM presencas_turno WHERE usuario_id = ? AND data = ? AND turno = ?').run(u.id, data, req.body.turno);
+  }
+  await auditar(req, presente ? 'marcar_turno' : 'desmarcar_turno', 'presenca_turno', u.id, { data, turno: req.body.turno });
+  res.json({ ok: true, usuario_id: u.id, data, turno: req.body.turno, presente });
+});
+
+async function relatorioTurnos(q) {
+  const de = normalizarData(q.de, 'Data inicial');
+  const ate = normalizarData(q.ate, 'Data final');
+  if (!de || !ate) throw new ErroValidacao('Informe o período.');
+  if (de > ate) throw new ErroValidacao('A data inicial precisa ser antes da final.');
+  const turno = q.turno || '';
+  if (turno && !TURNOS.includes(turno)) throw new ErroValidacao('Turno inválido.');
+  const usuario = q.usuario ? Number(q.usuario) : null;
+  if (q.usuario && !Number.isInteger(usuario)) throw new ErroValidacao('Usuário inválido.');
+
+  const filtros = ['p.data BETWEEN ? AND ?', 'u.superadmin = 0'];
+  const params = [de, ate];
+  if (turno) { filtros.push('p.turno = ?'); params.push(turno); }
+  if (usuario) { filtros.push('p.usuario_id = ?'); params.push(usuario); }
+  const marcas = await db.prepare(
+    `SELECT p.usuario_id, u.nome, p.data, p.turno FROM presencas_turno p JOIN usuarios u ON u.id = p.usuario_id
+      WHERE ${filtros.join(' AND ')} ORDER BY p.data DESC, u.nome COLLATE NOCASE`
+  ).all(...params);
+
+  // Quem aparece no resumo: o usuário escolhido, ou todos os ativos mais quem teve presença no período.
+  const pessoas = usuario
+    ? await db.prepare('SELECT id, nome, ativo FROM usuarios WHERE id = ? AND superadmin = 0').all(usuario)
+    : await db.prepare(
+      `SELECT id, nome, ativo FROM usuarios WHERE superadmin = 0
+         AND (ativo = 1 OR id IN (SELECT usuario_id FROM presencas_turno WHERE data BETWEEN ? AND ?)) ORDER BY nome COLLATE NOCASE`
+    ).all(de, ate);
+  const resumo = pessoas.map((p) => {
+    const dele = marcas.filter((m) => m.usuario_id === p.id);
+    return { id: p.id, nome: p.nome, ativo: p.ativo, manha: dele.filter((m) => m.turno === 'manha').length,
+      tarde: dele.filter((m) => m.turno === 'tarde').length, noite: dele.filter((m) => m.turno === 'noite').length,
+      total: dele.length, dias: new Set(dele.map((m) => m.data)).size };
+  });
+
+  // Detalhe por dia e pessoa: quais turnos ela esteve.
+  const chave = new Map();
+  for (const m of marcas) {
+    const k = `${m.data}|${m.usuario_id}`;
+    if (!chave.has(k)) chave.set(k, { data: m.data, usuario_id: m.usuario_id, nome: m.nome, turnos: [] });
+    chave.get(k).turnos.push(m.turno);
+  }
+  const detalhes = [...chave.values()].map((d) => ({ ...d, turnos: TURNOS.filter((t) => d.turnos.includes(t)) }));
+
+  return {
+    de, ate, turno, usuario, turnos: ROTULO_TURNO, pessoas: resumo, detalhes,
+    totais: { manha: marcas.filter((m) => m.turno === 'manha').length, tarde: marcas.filter((m) => m.turno === 'tarde').length,
+      noite: marcas.filter((m) => m.turno === 'noite').length, total: marcas.length },
+  };
+}
+
+r.get('/turnos/relatorio', async (req, res) => res.json(await relatorioTurnos(req.query)));
+
+r.get('/turnos/relatorio.csv', async (req, res) => {
+  const rel = await relatorioTurnos(req.query);
+  const br = (d) => d.split('-').reverse().join('/');
+  const linhas = [['Data', 'Nome', 'Manhã', 'Tarde', 'Noite']];
+  for (const d of [...rel.detalhes].reverse()) linhas.push([br(d.data), d.nome, ...TURNOS.map((t) => (d.turnos.includes(t) ? 'Presente' : ''))]);
+  linhas.push([], ['Resumo do período', `${br(rel.de)} a ${br(rel.ate)}`], ['Nome', 'Manhã', 'Tarde', 'Noite', 'Total', 'Dias']);
+  for (const p of rel.pessoas) linhas.push([p.nome, p.manha, p.tarde, p.noite, p.total, p.dias]);
+  const csv = linhas.map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="turnos-${rel.de}-a-${rel.ate}.csv"`);
+  res.send('﻿' + csv);
+});
+
 module.exports = r;

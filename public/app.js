@@ -469,10 +469,92 @@ async function telaMinhaPresenca(el) {
 
 /* ---------- frequência ---------- */
 async function telaFrequencia(el, aba = 'chamada') {
-  const abas = [['chamada', 'Chamada'], ['analise', 'Análise'], ['relatorios', 'Relatórios']];
+  const abas = [['chamada', 'Chamada'], ['turnos', 'Turnos'], ['analise', 'Análise'], ['relatorios', 'Relatórios'], ['turnos-relatorio', 'Relatório de turnos']];
   el.innerHTML = `<nav class="abas" aria-label="Seções de frequência">${abas.map(([id, r]) => `<a href="#/frequencia/${id}" ${id === aba ? 'aria-current="page"' : ''}>${r}</a>`).join('')}</nav><div id="aba"></div>`;
   const alvo = document.getElementById('aba');
-  ({ chamada: abaChamada, analise: abaAnalise, relatorios: abaRelatorios }[aba] || abaChamada)(alvo);
+  return ({ chamada: abaChamada, turnos: abaTurnos, 'turnos-relatorio': abaRelatorioTurnos, analise: abaAnalise, relatorios: abaRelatorios }[aba] || abaChamada)(alvo);
+}
+
+const TURNOS = [['manha', 'Manhã'], ['tarde', 'Tarde'], ['noite', 'Noite']];
+const somaDia = (iso, n) => { const [a, m, d] = iso.split('-').map(Number); const x = new Date(Date.UTC(a, m - 1, d + n)); return x.toISOString().slice(0, 10); };
+
+async function abaTurnos(el) {
+  let data = hoje(), q = '';
+  async function carregar() {
+    const f = await api(`/api/frequencia/turnos?data=${data}`);
+    el.innerHTML = `<div class="pilha">
+      <div class="linha"><button class="btn sec mini" id="ant" aria-label="Dia anterior">‹</button>
+        <input type="date" id="dia" value="${data}" aria-label="Dia" style="width:190px"><button class="btn sec mini" id="prox" aria-label="Próximo dia">›</button>
+        <strong class="muted">${fmtData(data)}</strong></div>
+      <div class="grade fin-kpis">${TURNOS.map(([t, r]) => `<div class="card"><div class="chip-ic">${icone('frequencia')}</div><h3>${r}</h3><div class="kpi" id="tot-${t}">${f.totais[t]}</div><span class="muted pequeno">presentes</span></div>`).join('')}</div>
+      <section class="card"><div class="linha" style="margin-bottom:.5rem"><h3 style="margin:0;flex:1">Presença por turno</h3>
+        <input type="search" id="tq" placeholder="Buscar nome" aria-label="Buscar nome" value="${esc(q)}" style="max-width:240px"></div>
+        ${f.pessoas.length ? `<div class="tabela-rolagem"><table class="turnos-tab"><thead><tr><th>Nome</th>${TURNOS.map(([, r]) => `<th>${r}</th>`).join('')}</tr></thead><tbody>
+          ${f.pessoas.map((p) => `<tr data-nome="${esc(p.nome.toLowerCase())}"><td><strong>${esc(p.nome)}</strong>${p.ativo ? '' : ' <span class="muted pequeno">(inativo)</span>'}</td>
+            ${TURNOS.map(([t, r]) => `<td><label class="flag-turno"><input type="checkbox" data-id="${p.id}" data-t="${t}" ${p.turnos.includes(t) ? 'checked' : ''} aria-label="${esc(p.nome)}: ${r}"><span>${r}</span></label></td>`).join('')}</tr>`).join('')}
+          </tbody></table></div>` : '<p class="vazio">Nenhum membro ativo.</p>'}</section></div>`;
+
+    const filtrar = () => el.querySelectorAll('.turnos-tab tbody tr').forEach((tr) => { tr.hidden = !tr.dataset.nome.includes(q.toLowerCase()); });
+    filtrar();
+    document.getElementById('dia').onchange = (e) => { if (e.target.value) { data = e.target.value; carregar(); } };
+    document.getElementById('ant').onclick = () => { data = somaDia(data, -1); carregar(); };
+    document.getElementById('prox').onclick = () => { data = somaDia(data, 1); carregar(); };
+    document.getElementById('tq').oninput = (e) => { q = e.target.value; filtrar(); };
+    el.querySelectorAll('.turnos-tab input[type=checkbox]').forEach((c) => { c.onchange = async () => {
+      c.disabled = true;
+      try {
+        await api(`/api/frequencia/turnos/${c.dataset.id}`, { method: 'PUT', body: { data, turno: c.dataset.t, presente: c.checked } });
+        const tot = document.getElementById(`tot-${c.dataset.t}`);
+        tot.textContent = +tot.textContent + (c.checked ? 1 : -1);
+      } catch (err) { c.checked = !c.checked; toast(err.message, true); }
+      finally { c.disabled = false; }
+    }; });
+  }
+  return carregar();
+}
+
+async function abaRelatorioTurnos(el) {
+  const h = hoje();
+  let de = `${h.slice(0, 7)}-01`, ate = h, turno = '', usuario = '', todos = null;
+  async function carregar() {
+    const qs = `de=${de}&ate=${ate}&turno=${turno}&usuario=${usuario}`;
+    const r = await api(`/api/frequencia/turnos/relatorio?${qs}`);
+    if (!usuario) todos = r.pessoas.map((p) => ({ id: p.id, nome: p.nome }));
+    if (!todos) todos = (await api(`/api/frequencia/turnos/relatorio?de=${de}&ate=${ate}`)).pessoas.map((p) => ({ id: p.id, nome: p.nome }));
+    const cols = turno ? TURNOS.filter(([t]) => t === turno) : TURNOS;
+    el.innerHTML = `<div class="pilha">
+      <section class="card"><h3>Filtros</h3>
+        <div class="linha" style="align-items:flex-end">
+          <div class="campo" style="margin:0"><label for="tde">De</label><input type="date" id="tde" value="${de}" style="width:170px"></div>
+          <div class="campo" style="margin:0"><label for="tate">Até</label><input type="date" id="tate" value="${ate}" style="width:170px"></div>
+          <div class="campo" style="margin:0"><label for="tturno">Turno</label><select id="tturno" style="width:150px"><option value="">Todos</option>${TURNOS.map(([t, n]) => `<option value="${t}" ${turno === t ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+          <div class="campo" style="margin:0"><label for="tusu">Usuário</label><select id="tusu" style="width:220px"><option value="">Todos</option>${todos.map((p) => `<option value="${p.id}" ${String(p.id) === String(usuario) ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></div>
+          <a class="btn sec" href="/api/frequencia/turnos/relatorio.csv?${qs}">Exportar CSV</a>
+          <button class="btn sec" id="timp" type="button">Imprimir</button></div></section>
+      <div class="grade fin-kpis">${cols.map(([t, n]) => `<div class="card"><div class="chip-ic">${icone('frequencia')}</div><h3>${n}</h3><div class="kpi">${r.totais[t]}</div><span class="muted pequeno">presenças no período</span></div>`).join('')}
+        <div class="card"><div class="chip-ic ouro">${icone('frequencia')}</div><h3>Total</h3><div class="kpi">${r.totais.total}</div><span class="muted pequeno">${fmtData(de)} a ${fmtData(ate)}</span></div></div>
+      <section class="card"><h3>Resumo por pessoa</h3>
+        ${r.pessoas.length ? `<div class="tabela-rolagem"><table class="rel-mensal"><thead><tr><th>Nome</th>${cols.map(([, n]) => `<th>${n}</th>`).join('')}<th>Total</th><th>Dias</th></tr></thead><tbody>
+          ${r.pessoas.map((p) => `<tr><td><strong>${esc(p.nome)}</strong>${p.ativo ? '' : ' <span class="muted pequeno">(inativo)</span>'}</td>${cols.map(([t]) => `<td class="cel ${p[t] ? 'pago' : 'falta'}">${p[t]}</td>`).join('')}<td style="text-align:center"><strong>${p.total}</strong></td><td style="text-align:center">${p.dias}</td></tr>`).join('')}
+          </tbody></table></div>` : '<p class="vazio">Ninguém nesse filtro.</p>'}</section>
+      <section class="card"><h3>Presenças dia a dia</h3>
+        ${r.detalhes.length ? `<div class="tabela-rolagem"><table class="empilha"><thead><tr><th>Data</th><th>Nome</th><th>Turnos</th></tr></thead><tbody>
+          ${r.detalhes.slice(0, 500).map((d) => `<tr><td data-label="Data">${dataBR(d.data)}</td><td data-label="Nome">${esc(d.nome)}</td><td data-label="Turnos">${d.turnos.map((t) => `<span class="selo ok">${TURNOS.find(([x]) => x === t)[1]}</span>`).join(' ')}</td></tr>`).join('')}
+          </tbody></table></div>${r.detalhes.length > 500 ? '<p class="muted pequeno">Mostrando as 500 mais recentes. O CSV traz todas.</p>' : ''}` : '<p class="vazio">Nenhuma presença registrada nesse filtro.</p>'}</section></div>`;
+
+    const aplicar = () => {
+      const nd = document.getElementById('tde').value, na = document.getElementById('tate').value;
+      if (!nd || !na) return;
+      if (nd > na) return toast('A data inicial precisa ser antes da final.', true);
+      de = nd; ate = na; todos = null; usuario = ''; carregar().catch((err) => toast(err.message, true));
+    };
+    document.getElementById('tde').onchange = aplicar;
+    document.getElementById('tate').onchange = aplicar;
+    document.getElementById('tturno').onchange = (e) => { turno = e.target.value; carregar().catch((err) => toast(err.message, true)); };
+    document.getElementById('tusu').onchange = (e) => { usuario = e.target.value; carregar().catch((err) => toast(err.message, true)); };
+    document.getElementById('timp').onclick = () => window.print();
+  }
+  return carregar();
 }
 
 async function abaChamada(el) {

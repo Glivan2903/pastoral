@@ -51,6 +51,13 @@ Em **Configurações → Aparência** o administrador escolhe a **cor principal*
 
 Coordenação e Administrador criam eventos, enviam várias fotos de uma vez (com título), definem a capa e editam ou excluem evento e fotos. Quem tem a guia Galeria vê os eventos, abre as fotos (com navegação por teclado) e baixa cada foto ou o evento inteiro em `.zip`.
 
+## Frequência por turno
+
+Dentro de **Frequência** há duas abas novas:
+
+- **Turnos:** escolha o dia e marque, para cada pessoa, os turnos em que ela esteve (**Manhã, Tarde, Noite**). A pessoa pode estar em mais de um turno no mesmo dia. Salva ao clicar e mostra o total de presentes por turno.
+- **Relatório de turnos:** filtros por **período** (de/até), **turno** e **usuário**, que podem ser combinados. Mostra os totais por turno, o resumo por pessoa (presenças por turno, total e dias) e as presenças dia a dia. Exporta CSV e imprime.
+
 ## Financeiro e mensalidades
 
 O Financeiro tem três abas:
