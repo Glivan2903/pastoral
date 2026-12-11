@@ -475,7 +475,7 @@ async function telaFrequencia(el, aba = 'chamada') {
   return ({ chamada: abaChamada, turnos: abaTurnos, 'turnos-relatorio': abaRelatorioTurnos, analise: abaAnalise, relatorios: abaRelatorios }[aba] || abaChamada)(alvo);
 }
 
-const TURNOS = [['manha', 'Manhã'], ['tarde', 'Tarde'], ['noite', 'Noite']];
+const TURNOS = [['manha', 'Manhã 1'], ['manha2', 'Manhã 2'], ['noite', 'Noite']];
 const somaDia = (iso, n) => { const [a, m, d] = iso.split('-').map(Number); const x = new Date(Date.UTC(a, m - 1, d + n)); return x.toISOString().slice(0, 10); };
 
 async function abaTurnos(el) {

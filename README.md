@@ -55,7 +55,7 @@ Coordenação e Administrador criam eventos, enviam várias fotos de uma vez (co
 
 Dentro de **Frequência** há duas abas novas:
 
-- **Turnos:** escolha o dia e marque, para cada pessoa, os turnos em que ela esteve (**Manhã, Tarde, Noite**). A pessoa pode estar em mais de um turno no mesmo dia. Salva ao clicar e mostra o total de presentes por turno.
+- **Turnos:** escolha o dia e marque, para cada pessoa, os turnos em que ela esteve (**Manhã 1, Manhã 2 e Noite**). A pessoa pode estar em mais de um turno no mesmo dia. Salva ao clicar e mostra o total de presentes por turno.
 - **Relatório de turnos:** filtros por **período** (de/até), **turno** e **usuário**, que podem ser combinados. Mostra os totais por turno, o resumo por pessoa (presenças por turno, total e dias) e as presenças dia a dia. Exporta CSV e imprime.
 
 ## Financeiro e mensalidades

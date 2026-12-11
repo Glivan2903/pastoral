@@ -119,9 +119,10 @@ r.get('/relatorio.csv', async (req, res) => {
   res.send('﻿' + csv);
 });
 
-/* ---------- turnos: manhã, tarde e noite ---------- */
-const TURNOS = ['manha', 'tarde', 'noite'];
-const ROTULO_TURNO = { manha: 'Manhã', tarde: 'Tarde', noite: 'Noite' };
+/* ---------- turnos: manhã 1, manhã 2 e noite ---------- */
+const TURNOS = ['manha', 'manha2', 'noite'];
+const ROTULO_TURNO = { manha: 'Manhã 1', manha2: 'Manhã 2', noite: 'Noite' };
+const contarTurnos = (lista) => Object.fromEntries(TURNOS.map((t) => [t, lista.filter((m) => m.turno === t).length]));
 
 r.get('/turnos', async (req, res) => {
   const data = normalizarData(req.query.data) || hojeISO();
@@ -132,7 +133,7 @@ r.get('/turnos', async (req, res) => {
   ).all(data);
   const marcas = await db.prepare('SELECT usuario_id, turno FROM presencas_turno WHERE data = ?').all(data);
   const lista = pessoas.map((p) => ({ ...p, turnos: TURNOS.filter((t) => marcas.some((m) => m.usuario_id === p.id && m.turno === t)) }));
-  const totais = Object.fromEntries(TURNOS.map((t) => [t, marcas.filter((m) => m.turno === t).length]));
+  const totais = contarTurnos(marcas);
   res.json({ data, turnos: ROTULO_TURNO, pessoas: lista, totais });
 });
 
@@ -180,9 +181,7 @@ async function relatorioTurnos(q) {
     ).all(de, ate);
   const resumo = pessoas.map((p) => {
     const dele = marcas.filter((m) => m.usuario_id === p.id);
-    return { id: p.id, nome: p.nome, ativo: p.ativo, manha: dele.filter((m) => m.turno === 'manha').length,
-      tarde: dele.filter((m) => m.turno === 'tarde').length, noite: dele.filter((m) => m.turno === 'noite').length,
-      total: dele.length, dias: new Set(dele.map((m) => m.data)).size };
+    return { id: p.id, nome: p.nome, ativo: p.ativo, ...contarTurnos(dele), total: dele.length, dias: new Set(dele.map((m) => m.data)).size };
   });
 
   // Detalhe por dia e pessoa: quais turnos ela esteve.
@@ -196,8 +195,7 @@ async function relatorioTurnos(q) {
 
   return {
     de, ate, turno, usuario, turnos: ROTULO_TURNO, pessoas: resumo, detalhes,
-    totais: { manha: marcas.filter((m) => m.turno === 'manha').length, tarde: marcas.filter((m) => m.turno === 'tarde').length,
-      noite: marcas.filter((m) => m.turno === 'noite').length, total: marcas.length },
+    totais: { ...contarTurnos(marcas), total: marcas.length },
   };
 }
 
@@ -206,10 +204,10 @@ r.get('/turnos/relatorio', async (req, res) => res.json(await relatorioTurnos(re
 r.get('/turnos/relatorio.csv', async (req, res) => {
   const rel = await relatorioTurnos(req.query);
   const br = (d) => d.split('-').reverse().join('/');
-  const linhas = [['Data', 'Nome', 'Manhã', 'Tarde', 'Noite']];
+  const linhas = [['Data', 'Nome', ...TURNOS.map((t) => ROTULO_TURNO[t])]];
   for (const d of [...rel.detalhes].reverse()) linhas.push([br(d.data), d.nome, ...TURNOS.map((t) => (d.turnos.includes(t) ? 'Presente' : ''))]);
-  linhas.push([], ['Resumo do período', `${br(rel.de)} a ${br(rel.ate)}`], ['Nome', 'Manhã', 'Tarde', 'Noite', 'Total', 'Dias']);
-  for (const p of rel.pessoas) linhas.push([p.nome, p.manha, p.tarde, p.noite, p.total, p.dias]);
+  linhas.push([], ['Resumo do período', `${br(rel.de)} a ${br(rel.ate)}`], ['Nome', ...TURNOS.map((t) => ROTULO_TURNO[t]), 'Total', 'Dias']);
+  for (const p of rel.pessoas) linhas.push([p.nome, ...TURNOS.map((t) => p[t]), p.total, p.dias]);
   const csv = linhas.map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="turnos-${rel.de}-a-${rel.ate}.csv"`);

@@ -127,22 +127,23 @@ test('frequência por turno: marcar, totais e relatório com filtros', async () 
   const [a, b] = dia.pessoas;
   for (const t of ['manha', 'noite']) assert.strictEqual((await req('PUT', `/api/frequencia/turnos/${a.id}`, { data: '2026-03-10', turno: t, presente: true })).status, 200);
   await req('PUT', `/api/frequencia/turnos/${a.id}`, { data: '2026-03-10', turno: 'manha', presente: true }); // repetir não duplica
-  await req('PUT', `/api/frequencia/turnos/${b.id}`, { data: '2026-03-11', turno: 'tarde', presente: true });
+  await req('PUT', `/api/frequencia/turnos/${b.id}`, { data: '2026-03-11', turno: 'manha2', presente: true });
   assert.strictEqual((await req('PUT', `/api/frequencia/turnos/${a.id}`, { data: '2026-03-10', turno: 'madrugada', presente: true })).status, 400);
   assert.strictEqual((await req('PUT', '/api/frequencia/turnos/999999', { data: '2026-03-10', turno: 'manha', presente: true })).status, 404);
 
   const depois = (await req('GET', '/api/frequencia/turnos?data=2026-03-10')).json;
-  assert.deepStrictEqual(depois.totais, { manha: 1, tarde: 0, noite: 1 });
+  assert.deepStrictEqual(depois.totais, { manha: 1, manha2: 0, noite: 1 });
   assert.deepStrictEqual(depois.pessoas.find((p) => p.id === a.id).turnos, ['manha', 'noite']);
 
   const tudo = (await req('GET', '/api/frequencia/turnos/relatorio?de=2026-03-01&ate=2026-03-31')).json;
-  assert.deepStrictEqual(tudo.totais, { manha: 1, tarde: 1, noite: 1, total: 3 });
+  assert.deepStrictEqual(tudo.totais, { manha: 1, manha2: 1, noite: 1, total: 3 });
   const pa = tudo.pessoas.find((p) => p.id === a.id);
-  assert.deepStrictEqual([pa.manha, pa.tarde, pa.noite, pa.total, pa.dias], [1, 0, 1, 2, 1]);
+  assert.deepStrictEqual([pa.manha, pa.manha2, pa.noite, pa.total, pa.dias], [1, 0, 1, 2, 1]);
   assert.strictEqual(tudo.detalhes.length, 2);
-  const tarde = (await req('GET', '/api/frequencia/turnos/relatorio?de=2026-03-01&ate=2026-03-31&turno=tarde')).json;
-  assert.strictEqual(tarde.totais.total, 1);
-  assert.strictEqual(tarde.detalhes[0].usuario_id, b.id);
+  const m2 = (await req('GET', '/api/frequencia/turnos/relatorio?de=2026-03-01&ate=2026-03-31&turno=manha2')).json;
+  assert.strictEqual(m2.totais.total, 1);
+  assert.strictEqual(m2.detalhes[0].usuario_id, b.id);
+  assert.strictEqual((await req('PUT', `/api/frequencia/turnos/${a.id}`, { data: '2026-03-10', turno: 'tarde', presente: true })).status, 400); // não existe mais
   const soA = (await req('GET', `/api/frequencia/turnos/relatorio?de=2026-03-01&ate=2026-03-31&usuario=${a.id}`)).json;
   assert.strictEqual(soA.pessoas.length, 1);
   assert.strictEqual(soA.totais.total, 2);
