@@ -106,6 +106,53 @@ function toast(msg, erro) {
   setTimeout(() => (G ? G.to(el, { autoAlpha: 0, y: 10, duration: 0.3, onComplete: () => el.remove() }) : el.remove()), 3800);
 }
 
+/* ---------- PDF: baixar direto e compartilhar ---------- */
+const cachePdf = new Map(); // url -> Promise<Blob>, para o compartilhar responder na hora (o celular exige o toque recente)
+function buscarPdf(url) {
+  if (!cachePdf.has(url)) {
+    const p = fetch(url).then(async (res) => {
+      if (res.status === 401) { estado.usuario = null; location.hash = '#/entrar'; }
+      if (!res.ok || !(res.headers.get('content-type') || '').includes('pdf')) throw new Error('Não foi possível gerar o PDF.');
+      return res.blob();
+    });
+    p.catch(() => cachePdf.delete(url));
+    cachePdf.set(url, p);
+  }
+  return cachePdf.get(url);
+}
+function salvarArquivo(blob, nome) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = nome;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+function botoesPdf(url, nome) {
+  cachePdf.delete(url); // relatório redesenhado = dados talvez novos
+  const podeCompartilhar = !!navigator.share;
+  if (podeCompartilhar) setTimeout(() => buscarPdf(url).catch(() => {}), 0); // já deixa o arquivo pronto
+  return `<button type="button" class="btn sec" data-pdf-baixar="${esc(url)}" data-nome="${esc(nome)}">Baixar PDF</button>${podeCompartilhar ? `<button type="button" class="btn sec" data-pdf-compartilhar="${esc(url)}" data-nome="${esc(nome)}">Compartilhar</button>` : ''}`;
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-pdf-baixar],[data-pdf-compartilhar]');
+  if (!b) return;
+  const url = b.dataset.pdfBaixar || b.dataset.pdfCompartilhar, nome = b.dataset.nome;
+  const texto = b.textContent;
+  b.disabled = true; b.textContent = 'Gerando…';
+  try {
+    const blob = await buscarPdf(url);
+    if (b.dataset.pdfBaixar) { salvarArquivo(blob, nome); toast('PDF baixado.'); return; }
+    const arquivo = new File([blob], nome, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+      try { await navigator.share({ files: [arquivo], title: nome.replace(/\.pdf$/, '') }); }
+      catch (err) { if (err.name !== 'AbortError') { salvarArquivo(blob, nome); toast('Não deu para abrir o compartilhamento; o PDF foi baixado.', true); } }
+    } else { salvarArquivo(blob, nome); toast('Este navegador não compartilha arquivos; o PDF foi baixado.'); }
+  } catch (err) { toast(err.message, true); }
+  finally { b.disabled = false; b.textContent = texto; }
+});
+
 async function api(url, { method = 'GET', body, form } = {}) {
   const opts = { method, headers: {} };
   if (form) opts.body = form;
@@ -530,7 +577,7 @@ async function abaRelatorioTurnos(el) {
           <div class="campo" style="margin:0"><label for="tturno">Turno</label><select id="tturno" style="width:150px"><option value="">Todos</option>${TURNOS.map(([t, n]) => `<option value="${t}" ${turno === t ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
           <div class="campo" style="margin:0"><label for="tusu">Usuário</label><select id="tusu" style="width:220px"><option value="">Todos</option>${todos.map((p) => `<option value="${p.id}" ${String(p.id) === String(usuario) ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></div>
           <a class="btn sec" href="/api/frequencia/turnos/relatorio.csv?${qs}">Exportar CSV</a>
-          <a class="btn sec" href="/api/frequencia/turnos/relatorio.pdf?${qs}" target="_blank" rel="noopener">Imprimir / PDF</a></div></section>
+          ${botoesPdf(`/api/frequencia/turnos/relatorio.pdf?${qs}`, `turnos-${de}-a-${ate}.pdf`)}</div></section>
       <div class="grade fin-kpis">${cols.map(([t, n]) => `<div class="card"><div class="chip-ic">${icone('frequencia')}</div><h3>${n}</h3><div class="kpi">${r.totais[t]}</div><span class="muted pequeno">presenças no período</span></div>`).join('')}
         <div class="card"><div class="chip-ic ouro">${icone('frequencia')}</div><h3>Total</h3><div class="kpi">${r.totais.total}</div><span class="muted pequeno">${fmtData(de)} a ${fmtData(ate)}</span></div></div>
       <section class="card"><h3>Resumo por pessoa</h3>
@@ -1515,7 +1562,7 @@ async function abaRelatorioMensalidades(el) {
           <div class="campo" style="margin:0"><label for="rate">Até</label><input type="month" id="rate" value="${ate}" style="width:190px"></div>
           <div class="campo" style="margin:0"><label for="rver">Mostrar</label><select id="rver" style="width:190px"><option value="todos">Todos</option><option value="em_dia" ${ver === 'em_dia' ? 'selected' : ''}>Só quem está em dia</option><option value="pendentes" ${ver === 'pendentes' ? 'selected' : ''}>Só quem tem pendência</option></select></div>
           <a class="btn sec" href="/api/financeiro/mensalidades/relatorio.csv?de=${de}&ate=${ate}">Exportar CSV</a>
-          <a class="btn sec" href="/api/financeiro/mensalidades/relatorio.pdf?de=${de}&ate=${ate}&ver=${ver}" target="_blank" rel="noopener">Imprimir / PDF</a></div></section>
+          ${botoesPdf(`/api/financeiro/mensalidades/relatorio.pdf?de=${de}&ate=${ate}&ver=${ver}`, `mensalidades-${de}-a-${ate}.pdf`)}</div></section>
       <div class="grade fin-kpis">
         <div class="card"><div class="chip-ic">${icone('membros')}</div><h3>Pessoas</h3><div class="kpi">${r.resumo.pessoas}</div></div>
         <div class="card"><div class="chip-ic verde">${icone('financeiro')}</div><h3>Em dia</h3><div class="kpi">${r.resumo.em_dia}</div><span class="muted pequeno">pagaram todos os meses</span></div>
