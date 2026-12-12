@@ -530,7 +530,7 @@ async function abaRelatorioTurnos(el) {
           <div class="campo" style="margin:0"><label for="tturno">Turno</label><select id="tturno" style="width:150px"><option value="">Todos</option>${TURNOS.map(([t, n]) => `<option value="${t}" ${turno === t ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
           <div class="campo" style="margin:0"><label for="tusu">Usuário</label><select id="tusu" style="width:220px"><option value="">Todos</option>${todos.map((p) => `<option value="${p.id}" ${String(p.id) === String(usuario) ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></div>
           <a class="btn sec" href="/api/frequencia/turnos/relatorio.csv?${qs}">Exportar CSV</a>
-          <button class="btn sec" id="timp" type="button">Imprimir</button></div></section>
+          <a class="btn sec" href="/api/frequencia/turnos/relatorio.pdf?${qs}" target="_blank" rel="noopener">Imprimir / PDF</a></div></section>
       <div class="grade fin-kpis">${cols.map(([t, n]) => `<div class="card"><div class="chip-ic">${icone('frequencia')}</div><h3>${n}</h3><div class="kpi">${r.totais[t]}</div><span class="muted pequeno">presenças no período</span></div>`).join('')}
         <div class="card"><div class="chip-ic ouro">${icone('frequencia')}</div><h3>Total</h3><div class="kpi">${r.totais.total}</div><span class="muted pequeno">${fmtData(de)} a ${fmtData(ate)}</span></div></div>
       <section class="card"><h3>Resumo por pessoa</h3>
@@ -552,7 +552,6 @@ async function abaRelatorioTurnos(el) {
     document.getElementById('tate').onchange = aplicar;
     document.getElementById('tturno').onchange = (e) => { turno = e.target.value; carregar().catch((err) => toast(err.message, true)); };
     document.getElementById('tusu').onchange = (e) => { usuario = e.target.value; carregar().catch((err) => toast(err.message, true)); };
-    document.getElementById('timp').onclick = () => window.print();
   }
   return carregar();
 }
@@ -1516,7 +1515,7 @@ async function abaRelatorioMensalidades(el) {
           <div class="campo" style="margin:0"><label for="rate">Até</label><input type="month" id="rate" value="${ate}" style="width:190px"></div>
           <div class="campo" style="margin:0"><label for="rver">Mostrar</label><select id="rver" style="width:190px"><option value="todos">Todos</option><option value="em_dia" ${ver === 'em_dia' ? 'selected' : ''}>Só quem está em dia</option><option value="pendentes" ${ver === 'pendentes' ? 'selected' : ''}>Só quem tem pendência</option></select></div>
           <a class="btn sec" href="/api/financeiro/mensalidades/relatorio.csv?de=${de}&ate=${ate}">Exportar CSV</a>
-          <button class="btn sec" id="imprimir" type="button">Imprimir</button></div></section>
+          <a class="btn sec" href="/api/financeiro/mensalidades/relatorio.pdf?de=${de}&ate=${ate}&ver=${ver}" target="_blank" rel="noopener">Imprimir / PDF</a></div></section>
       <div class="grade fin-kpis">
         <div class="card"><div class="chip-ic">${icone('membros')}</div><h3>Pessoas</h3><div class="kpi">${r.resumo.pessoas}</div></div>
         <div class="card"><div class="chip-ic verde">${icone('financeiro')}</div><h3>Em dia</h3><div class="kpi">${r.resumo.em_dia}</div><span class="muted pequeno">pagaram todos os meses</span></div>
@@ -1537,7 +1536,6 @@ async function abaRelatorioMensalidades(el) {
     document.getElementById('rde').onchange = aplicar;
     document.getElementById('rate').onchange = aplicar;
     document.getElementById('rver').onchange = (e) => { ver = e.target.value; carregar(); };
-    document.getElementById('imprimir').onclick = () => window.print();
   }
   return carregar();
 }

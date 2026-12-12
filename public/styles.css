@@ -185,7 +185,7 @@ dialog::backdrop { background: rgba(14,26,52,.55); backdrop-filter: blur(3px); }
 #toast div.erro { background: var(--erro); border-color: #fff; }
 @media (max-width: 860px) { #toast { bottom: calc(var(--nav-h) + 1rem); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
-@media print { .menu, .topo, .btn, .abas, .rodape, .barra-salvar { display: none !important; } .shell { display: block; } .card { box-shadow: none; } }
+@media print { .menu, .topo, .btn, .abas, .rodape, .barra-salvar { display: none !important; } .shell { display: block; } .card { box-shadow: none; } .tabela-rolagem { overflow: visible; } table { font-size: .8rem; } }
 
 /* =========================================================
    Visual moderno: degradês + uso total da largura no desktop

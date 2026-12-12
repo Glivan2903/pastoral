@@ -2,6 +2,7 @@ const express = require('express');
 const { db } = require('../db');
 const { auditar } = require('../auth');
 const { ErroValidacao, normalizarData, parseValor, hojeISO } = require('../util');
+const { gerarPdfTabela, enviarPdf, VERDE, VERMELHO } = require('../pdf');
 
 const r = express.Router(); // montado com exigirLogin + exigirCoordenacao
 const CATEGORIAS = ['mensalidade', 'oferta', 'doacao', 'evento', 'compras', 'manutencao', 'materiais', 'outros'];
@@ -166,6 +167,37 @@ r.get('/mensalidades/relatorio.csv', async (req, res) => {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="mensalidades-${rel.de}-a-${rel.ate}.csv"`);
   res.send('﻿' + csv);
+});
+
+const MESES_PDF = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+const mesExtenso = (m) => `${['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][+m.slice(5) - 1]} de ${m.slice(0, 4)}`;
+
+r.get('/mensalidades/relatorio.pdf', async (req, res) => {
+  const rel = await relatorioMensalidades(mesParam(req.query.de), mesParam(req.query.ate));
+  const ver = req.query.ver;
+  const pessoas = rel.pessoas.filter((p) => ver === 'em_dia' ? p.em_dia : ver === 'pendentes' ? !p.em_dia : true);
+  const curto = rel.meses.length > 12; // muitos meses: célula só com S/N
+  const pdf = gerarPdfTabela({
+    titulo: 'Relatório de mensalidades',
+    linhasTopo: [
+      `Período: ${mesExtenso(rel.de)} a ${mesExtenso(rel.ate)}${ver === 'em_dia' ? '  ·  Só quem está em dia' : ver === 'pendentes' ? '  ·  Só quem tem pendência' : ''}`,
+      `Pessoas: ${rel.resumo.pessoas}  ·  Em dia: ${rel.resumo.em_dia}  ·  Com pendência: ${rel.resumo.com_pendencia}${curto ? '  ·  S = pago, N = não pago' : ''}`,
+    ],
+    colunas: [
+      { titulo: 'Nome', largura: curto ? 140 : 170 },
+      ...rel.meses.map((m) => ({ titulo: curto ? `${+m.slice(5)}/${m.slice(2, 4)}` : `${MESES_PDF[+m.slice(5) - 1]}/${m.slice(2, 4)}`, alinhar: 'centro' })),
+      { titulo: 'Pagos', largura: 42, alinhar: 'centro' },
+      { titulo: 'Situação', largura: 78 },
+    ],
+    linhas: pessoas.map((p) => [
+      `${p.nome}${p.ativo ? '' : ' (inativo)'}`,
+      ...rel.meses.map((m) => (p.pagos.includes(m) ? { texto: curto ? 'S' : 'Pago', cor: VERDE, negrito: true } : { texto: curto ? 'N' : 'Não', cor: VERMELHO })),
+      `${p.pagos.length}/${rel.meses.length}`,
+      p.em_dia ? { texto: 'Em dia', cor: VERDE, negrito: true } : { texto: `Deve ${p.pendentes.length} ${p.pendentes.length === 1 ? 'mês' : 'meses'}`, cor: VERMELHO, negrito: true },
+    ]),
+    rodape: `Pastoral do Acolhimento  ·  gerado em ${hojeISO().split('-').reverse().join('/')}`,
+  });
+  enviarPdf(res, `mensalidades-${rel.de}-a-${rel.ate}.pdf`, pdf);
 });
 
 r.put('/:id', async (req, res) => {

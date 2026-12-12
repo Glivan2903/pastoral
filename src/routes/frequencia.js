@@ -3,6 +3,7 @@ const { db } = require('../db');
 const { auditar } = require('../auth');
 const { ErroValidacao, normalizarData, hojeISO, formatarTelefone } = require('../util');
 const { analisar } = require('../analise');
+const { gerarPdfTabela, enviarPdf, VERDE, CINZA } = require('../pdf');
 
 const r = express.Router(); // montado com exigirLogin + exigirCoordenacao
 const TIPOS = ['reuniao', 'missa', 'escala', 'evento'];
@@ -212,6 +213,27 @@ r.get('/turnos/relatorio.csv', async (req, res) => {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="turnos-${rel.de}-a-${rel.ate}.csv"`);
   res.send('﻿' + csv);
+});
+
+r.get('/turnos/relatorio.pdf', async (req, res) => {
+  const rel = await relatorioTurnos(req.query);
+  const br = (d) => d.split('-').reverse().join('/');
+  const cols = rel.turno ? [rel.turno] : TURNOS;
+  const filtros = [`Período: ${br(rel.de)} a ${br(rel.ate)}`];
+  if (rel.turno) filtros.push(`Turno: ${ROTULO_TURNO[rel.turno]}`);
+  if (rel.usuario && rel.pessoas[0]) filtros.push(`Usuário: ${rel.pessoas[0].nome}`);
+  const pdf = gerarPdfTabela({
+    titulo: 'Relatório de frequência por turno',
+    linhasTopo: [filtros.join('  ·  '), `Presenças: ${cols.map((t) => `${ROTULO_TURNO[t]}: ${rel.totais[t]}`).join('  ·  ')}  ·  Total: ${rel.totais.total}`],
+    colunas: [{ titulo: 'Nome', largura: 260 }, ...cols.map((t) => ({ titulo: ROTULO_TURNO[t], alinhar: 'centro' })), { titulo: 'Total', alinhar: 'centro' }, { titulo: 'Dias', alinhar: 'centro' }],
+    linhas: rel.pessoas.map((p) => [
+      `${p.nome}${p.ativo ? '' : ' (inativo)'}`,
+      ...cols.map((t) => ({ texto: String(p[t]), cor: p[t] ? VERDE : CINZA, negrito: !!p[t] })),
+      { texto: String(p.total), negrito: true }, String(p.dias),
+    ]),
+    rodape: `Pastoral do Acolhimento  ·  gerado em ${br(hojeISO())}`,
+  });
+  enviarPdf(res, `turnos-${rel.de}-a-${rel.ate}.pdf`, pdf);
 });
 
 module.exports = r;

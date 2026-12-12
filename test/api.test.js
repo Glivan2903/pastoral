@@ -151,6 +151,9 @@ test('frequência por turno: marcar, totais e relatório com filtros', async () 
   assert.strictEqual(periodo.totais.total, 1);
   assert.strictEqual((await req('GET', '/api/frequencia/turnos/relatorio?de=2026-03-31&ate=2026-03-01')).status, 400);
   assert.strictEqual((await req('GET', '/api/frequencia/turnos/relatorio.csv?de=2026-03-01&ate=2026-03-31')).status, 200);
+  const pdfT = await fetch(`${base}/api/frequencia/turnos/relatorio.pdf?de=2026-03-01&ate=2026-03-31&turno=noite&usuario=${a.id}`, { headers: { cookie } });
+  assert.strictEqual(pdfT.status, 200);
+  assert.strictEqual(pdfT.headers.get('content-type'), 'application/pdf');
 
   await req('PUT', `/api/frequencia/turnos/${a.id}`, { data: '2026-03-10', turno: 'noite', presente: false });
   assert.strictEqual((await req('GET', '/api/frequencia/turnos?data=2026-03-10')).json.totais.noite, 0);
@@ -186,6 +189,10 @@ test('financeiro: categoria mensalidade, marcar quem pagou e relatório por per�
   assert.strictEqual((await req('GET', '/api/financeiro/mensalidades/relatorio?de=2026-05&ate=2026-01')).status, 400);
   const csv = await req('GET', '/api/financeiro/mensalidades/relatorio.csv?de=2026-03&ate=2026-04');
   assert.strictEqual(csv.status, 200);
+  const pdf = await fetch(`${base}/api/financeiro/mensalidades/relatorio.pdf?de=2026-01&ate=2026-12&ver=pendentes`, { headers: { cookie } });
+  assert.strictEqual(pdf.status, 200);
+  assert.strictEqual(pdf.headers.get('content-type'), 'application/pdf');
+  assert.ok(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString() === '%PDF-');
 
   await req('PUT', `/api/financeiro/mensalidades/${alvo.id}`, { mes: '2026-03', pago: false });
   assert.strictEqual((await req('GET', '/api/financeiro/mensalidades?mes=2026-03')).json.resumo.pagos, 0);

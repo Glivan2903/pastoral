@@ -56,7 +56,7 @@ Coordenação e Administrador criam eventos, enviam várias fotos de uma vez (co
 Dentro de **Frequência** há duas abas novas:
 
 - **Turnos:** escolha o dia e marque, para cada pessoa, os turnos em que ela esteve (**Manhã 1, Manhã 2 e Noite**). A pessoa pode estar em mais de um turno no mesmo dia. Salva ao clicar e mostra o total de presentes por turno.
-- **Relatório de turnos:** filtros por **período** (de/até), **turno** e **usuário**, que podem ser combinados. Mostra os totais por turno, o resumo por pessoa (presenças por turno, total e dias) e as presenças dia a dia. Exporta CSV e imprime.
+- **Relatório de turnos:** filtros por **período** (de/até), **turno** e **usuário**, que podem ser combinados. Mostra os totais por turno, o resumo por pessoa (presenças por turno, total e dias) e as presenças dia a dia. Exporta CSV e **PDF** (gerado pelo servidor, com os mesmos filtros).
 
 ## Financeiro e mensalidades
 
@@ -64,7 +64,7 @@ O Financeiro tem três abas:
 
 - **Caixa:** entradas e saídas do mês. "Novo lançamento" tem a categoria **Mensalidade**; ao escolhê-la com a descrição vazia, o sistema sugere "Mensalidade <mês>".
 - **Mensalidades:** lista dos membros ativos do mês escolhido, com uma caixinha para marcar quem pagou (salva na hora). Dá para buscar pelo nome e filtrar quem pagou ou não.
-- **Relatório de mensalidades:** escolha o período (de/até, até 36 meses) e veja, por pessoa, cada mês pago (✓) ou não (✗), quantos meses pagou e se está em dia. Filtra "em dia" ou "com pendência", exporta CSV e imprime.
+- **Relatório de mensalidades:** escolha o período (de/até, até 36 meses) e veja, por pessoa, cada mês pago (✓) ou não (✗), quantos meses pagou e se está em dia. Filtra "em dia" ou "com pendência" e exporta CSV. **Imprimir / PDF** baixa um PDF gerado pelo servidor (abre em qualquer celular ou computador, e dali dá para imprimir).
 
 Marcar a mensalidade como paga não cria lançamento no caixa: o valor recebido continua sendo lançado no Caixa.
 
